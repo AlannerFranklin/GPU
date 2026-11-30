@@ -10,4 +10,4 @@ add_executable(pdh_demo pdh_demo.cpp)
 target_link_libraries(pdh_demo pdh)
 
 add_executable(etw_demo etw_demo.cpp)
-target_link_libraries(etw_demo advapi32)
+target_link_libraries(etw_demo advapi32 tdh)

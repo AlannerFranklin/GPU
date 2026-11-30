@@ -7,6 +7,63 @@
 #include <vector>
 #include <map>
 #include <string>
+#include <tdh.h>
+
+// 【调试工具，暂时不调用】把一条事件的所有字段名打出来。
+// 换 provider / 换事件 ID 时，先靠它看清「这个事件有哪些字段」。
+void dump_event_properties(PEVENT_RECORD ev) {
+    ULONG infoSize = 0;
+    TdhGetEventInformation(ev, 0, nullptr, nullptr, &infoSize);
+
+    std::vector<BYTE> infoBuf(infoSize);
+    auto* info = reinterpret_cast<TRACE_EVENT_INFO*>(infoBuf.data());
+
+    if (TdhGetEventInformation(ev, 0, nullptr, info, &infoSize) != ERROR_SUCCESS) return;
+
+    for (ULONG i = 0; i < info->TopLevelPropertyCount; i++) {
+        auto& p = info->EventPropertyInfoArray[i];
+        const wchar_t* name = (const wchar_t*)((BYTE*)info + p.NameOffset);
+
+        if (wcscmp(name, L"ImageName") == 0) {
+            PROPERTY_DATA_DESCRIPTOR desc = {};
+            desc.PropertyName = (ULONGLONG)(ULONG_PTR)L"ImageName";   // 按名字查
+            desc.ArrayIndex   = ULONG_MAX;                             // 不是数组
+
+            ULONG size = 0;
+            TdhGetPropertySize(ev, 0, nullptr, 1, &desc, &size);       // ① 问多大
+
+            std::vector<BYTE> val(size);
+            TdhGetProperty(ev, 0, nullptr, 1, &desc, size, val.data()); // ② 取值
+
+            // val 里是一个 UTF-16 字符串（wchar_t）
+            printf("ImageName = %ls\n", (wchar_t*)val.data());
+        } else {
+            printf(" %ls = ...\n", name);
+        }
+    }
+}
+
+// 取事件负载里任意一个字段的原始字节。
+// 两段式：先问大小，再让它填进来。
+std::vector<BYTE> get_prop(PEVENT_RECORD ev, const wchar_t* field) {
+
+    // ① 告诉 TDH「我要问的是哪个字段」
+    PROPERTY_DATA_DESCRIPTOR desc = {};
+    desc.PropertyName = (ULONGLONG)(ULONG_PTR)field;   // 字段名在参数里
+    desc.ArrayIndex   = ULONG_MAX;                     // 不是数组
+
+    // ② 第一段：问多大
+    ULONG size = 0;
+    if (TdhGetPropertySize(ev, 0, nullptr, 1, &desc, &size) != ERROR_SUCCESS) return {};
+
+    // ③ 自己开内存 —— TdhGetProperty 不会帮你分配
+    std::vector<BYTE> val(size);
+
+    // ④ 第二段：填进来
+    if (TdhGetProperty(ev, 0, nullptr, 1, &desc, size, val.data()) != ERROR_SUCCESS) return {};
+
+    return val;
+}
 
 const wchar_t* process_name(DWORD pid, wchar_t* buf, DWORD bufSize) {
     wcscpy_s(buf, bufSize, L"<unknown>");              // 失败时的默认值
@@ -32,15 +89,33 @@ static std::map<DWORD, std::wstring> g_names;   // pid → 名字
 
 void WINAPI on_event(PEVENT_RECORD ev) {
     USHORT id = ev->EventHeader.EventDescriptor.Id;
-    DWORD  pid = ev->EventHeader.ProcessId;
+    if (id != 1 && id != 2) return;
 
-    if (id == 1) {                               // 启动：查一次，存起来
-        wchar_t name[64];
-        process_name(pid, name, 64);
+    // 真实 pid 在负载里。EventHeader.ProcessId 是「记这条日志的进程」——
+    // start 事件里那是【父进程】，不能拿来当新进程的 pid。
+    auto pidBuf = get_prop(ev, L"ProcessID");
+    if (pidBuf.empty()) return;
+    DWORD pid = *(DWORD*)pidBuf.data();
+
+    if (id == 1) {                               // 启动
+        std::wstring name = L"<unknown>";
+
+        // ImageName 就在事件里，不用 OpenProcess
+        auto nameBuf = get_prop(ev, L"ImageName");
+        if (!nameBuf.empty()) {
+            const wchar_t* path  = (const wchar_t*)nameBuf.data();
+            const wchar_t* slash = wcsrchr(path, L'\\');   // 取最后一段
+            name = slash ? slash + 1 : path;
+        } else {
+            wchar_t buf[64];                     // 负载里没有就兜底
+            process_name(pid, buf, 64);
+            name = buf;
+        }
+
         g_names[pid] = name;
-        printf("start %ls (pid=%lu)\n", name, pid);
+        printf("start %ls (pid=%lu)\n", name.c_str(), pid);
     }
-    else if (id == 2) {                          // 退出：从表里取
+    else {                                       // 退出
         auto it = g_names.find(pid);
         printf("stop %ls (pid=%lu)\n",
                it != g_names.end() ? it->second.c_str() : L"<unknown>", pid);
