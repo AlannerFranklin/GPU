@@ -94,7 +94,11 @@ void WINAPI on_event(PEVENT_RECORD ev) {
     // 真实 pid 在负载里。EventHeader.ProcessId 是「记这条日志的进程」——
     // start 事件里那是【父进程】，不能拿来当新进程的 pid。
     auto pidBuf = get_prop(ev, L"ProcessID");
-    if (pidBuf.empty()) return;
+    if (pidBuf.empty()) {                        // 取不到就说出来，不要静默丢弃
+        printf("[skip] id=%u  ProcessID 取不到 (header pid=%lu)\n",
+               id, ev->EventHeader.ProcessId);
+        return;
+    }
     DWORD pid = *(DWORD*)pidBuf.data();
 
     if (id == 1) {                               // 启动
