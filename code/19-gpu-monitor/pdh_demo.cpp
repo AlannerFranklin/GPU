@@ -7,6 +7,34 @@
 #include <conio.h>
 #include <map>
 #include <algorithm>
+#include "gpuinfo.h"
+#include <string>
+
+
+
+// pid -> 进程名缓存
+static std::map<DWORD, std::wstring> g_name_cache;
+
+std::wstring name_of(DWORD pid) {
+    auto it = g_name_cache.find(pid);
+    if (it != g_name_cache.end()) return it->second;   // 命中缓存
+
+    std::wstring result;
+
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h != nullptr) {
+        wchar_t buf[MAX_PATH] = {0};
+        DWORD   sz = MAX_PATH;
+        if (QueryFullProcessImageNameW(h, 0, buf, &sz)) {
+            const wchar_t* s = wcsrchr(buf, L'\\');
+            result = s ? s + 1 : buf;
+        }
+        CloseHandle(h);
+    }
+
+    g_name_cache[pid] = result;    // 失败也存空串，免得每轮重试
+    return result;
+}
 
 int main() {
 
@@ -19,13 +47,24 @@ int main() {
     DWORD memBufSize = 0;
     DWORD memItemCount = 0;
 
-
+    print_gpu_info();
     PdhOpenQueryW(nullptr, 0, &query);
     PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &counter);
     PdhAddEnglishCounterW(query, L"\\GPU Process Memory(*)\\Local Usage", 0, &GPU);
 
     PdhCollectQueryData(query);
     while (true) {
+
+        HANDLE con = GetStdHandle(STD_OUTPUT_HANDLE);
+        COORD  home = { 0, 0 };
+        if (!SetConsoleCursorPosition(con, home)) {
+            static bool warned = false;
+            if (!warned) {
+                printf("[warn] SetConsoleCursorPosition failed: %lu\n", GetLastError());
+                warned = true;
+            }
+        }
+        SetConsoleCursorPosition(con, home);
 
         PdhCollectQueryData(query);
         PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, nullptr);
@@ -38,7 +77,7 @@ int main() {
         PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items);
         PdhGetFormattedCounterArrayW(GPU, PDH_FMT_DOUBLE, &memBufSize, &memItemCount, memItems);
 
-        printf("this round: %lu items\n", itemCount);
+
 
         std::map<DWORD, double> by_pid;
         for (DWORD i = 0;i < itemCount;i++) {
@@ -65,9 +104,15 @@ int main() {
             double util = kv.second;
             double mem  = gpu.count(pid) ? gpu[pid] : 0.0;
 
-            printf("pid=%lu  util=%.2f%%  mem=%.1f MB\n",
-                   pid, util, mem / (1024.0 * 1024.0));
+            std::wstring nm = name_of(pid);
+
+            printf("pid=%-6lu %-28ls util=%5.2f%%  mem=%7.1f MB                                       \n",
+                pid,
+                nm.empty() ? L"<unknown>" : nm.c_str(),
+                util,
+                mem / (1024.0 * 1024.0));
         }
+        Sleep(500);
         if (_kbhit()) { _getch(); break; }
     }
     PdhCloseQuery(query);

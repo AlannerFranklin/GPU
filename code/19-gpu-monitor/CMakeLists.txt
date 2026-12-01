@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /utf-8")
 
 add_definitions(-DUNICODE -D_UNICODE)
-add_executable(pdh_demo pdh_demo.cpp)
+add_executable(pdh_demo pdh_demo.cpp gpuinfo.cpp)
 target_link_libraries(pdh_demo pdh)
 
 add_executable(etw_demo etw_demo.cpp)
