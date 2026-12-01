@@ -36,6 +36,15 @@ using nvmlDeviceGetCount_v2_t = nvmlReturn_t(WINAPI*)(unsigned int*);
 bool print_gpu_info() {
     // ① 找库
     HMODULE h = LoadLibraryW(L"nvml.dll");
+
+    HMODULE cu = LoadLibraryW(L"nvcuda.dll");
+    if (cu) {
+        auto cuInit = reinterpret_cast<int(WINAPI*)(unsigned int)>(GetProcAddress(cu, "cuInit"));
+        printf("nvcuda.dll 在，cuInit 地址 = %p\n", (void*)cuInit);
+        FreeLibrary(cu);
+    } else {
+        printf("nvcuda.dll 不在（没装 CUDA 驱动）\n");
+    }
     if (h == nullptr) {
         DWORD e = GetLastError();
         if (e == 126) {
