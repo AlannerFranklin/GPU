@@ -59,13 +59,25 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM --- NOTE on error checking ---
+REM   "if errorlevel 1" only tests for >= 1. CMake returns -1 on failure,
+REM   which slips through and the script prints [OK] even when the build
+REM   failed (e.g. LNK1104 when the exe is locked by a running debugger).
+REM   Compare against 0 explicitly instead.
+
 REM --- configure ---
 "%CMAKE%" -S "%SRCDIR%" -B "%SRCDIR%\build" -G Ninja -DCMAKE_BUILD_TYPE=Release
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" (
+    echo [ERROR] Configure FAILED. See above.
+    exit /b 1
+)
 
 REM --- build ---
 "%CMAKE%" --build "%SRCDIR%\build"
-if errorlevel 1 exit /b 1
+if not "%errorlevel%"=="0" (
+    echo [ERROR] Build FAILED. See above.
+    exit /b 1
+)
 
 echo.
 echo [OK] Build succeeded: %SRCDIR%\build\

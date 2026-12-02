@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include <cstdio>
+#include <psapi.h>
 
 // 直接按 pid 问名字，完全不枚举
 static void probe(DWORD pid) {
@@ -25,8 +26,12 @@ static void probe(DWORD pid) {
 
 int main() {
     // 这些都是从 pdh_demo 输出里抄的、之前显示 <unknown> 的 pid
-    DWORD pids[] = { 4, 2016, 2880, 5828, 7460, 8708, 9020,
-                     9024, 9332, 9784, 15328, 15432, 16868 };
-    for (DWORD pid : pids) probe(pid);
+        // 先枚举出真实存在的 pid，取前 15 个来试
+    DWORD buf[4096] = {0};
+    DWORD needed = 0;
+    EnumProcesses(buf, sizeof(buf), &needed);
+    DWORD n = needed / sizeof(DWORD);
+
+    for (DWORD i = 0; i < n && i < 15; i++) probe(buf[i]);
     return 0;
 }

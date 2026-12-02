@@ -31,7 +31,7 @@ int main() {
     if (!EnumProcesses(pids.data(), (DWORD)(pids.size() * sizeof(DWORD)), &needed)) {
         printf("[EnumProcesses] failed: %lu\n", GetLastError());
     } else {
-        printf("[EnumProcesses] 进程数 = %lu\n", needed / sizeof(DWORD));
+        printf("[EnumProcesses] 进程数 = %zu\n", needed / sizeof(DWORD));
     }
 
     // ---- 抽样：看几个关键系统进程在不在快照里 ----
