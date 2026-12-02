@@ -7,7 +7,8 @@
 
 static int g_depth = 0;
 
-static void recurse() {
+static void recurse(int remaining) {
+    if (remaining <= 0) return;
     // 每层 1KB 的局部数组。默认线程栈是 1MB，
     // 所以大约 1000 层左右就会撞到底。
     volatile char buf[1024];
@@ -21,15 +22,17 @@ static void recurse() {
         fflush(stdout);
     }
     
-    recurse();                             // 没有终止条件
+    recurse(remaining - 1);                             // 没有终止条件
 }
 
 int main() {
-    printf("开始递归，栈大小默认 1MB\n");
+    int n = 2000;                          // ← 先测 500
+
+    printf("开始递归 %d 层\n", n);
     fflush(stdout);
 
-    recurse();
+    recurse(n);
 
-    printf("永远不会到这里\n");
+    printf("正常结束，实际深度 = %d\n", g_depth);
     return 0;
 }
