@@ -28,16 +28,17 @@ static DWORD WINAPI worker1(LPVOID) {
 
 static DWORD WINAPI worker2(LPVOID) {
 
-    printf("[线程 2] 要拿 A\n");  fflush(stdout);
-    EnterCriticalSection(&g_lockA);              // ← 卡在这，永远等不到
-    printf("[线程 2] 拿到 A（永远不会打印）\n");  fflush(stdout);
-
-    
-    Sleep(200);                                  // 给线程 1 时间去拿 A
-
+    // ⚠️ 顺序必须是 B → A，和线程 1 的 A → B 相反，才构成循环等待。
+    //    若两边都是 A → B，只会互相排队等 A，不会死锁（这是最初的 bug）。
     printf("[线程 2] 要拿 B\n");  fflush(stdout);
     EnterCriticalSection(&g_lockB);
     printf("[线程 2] 拿到 B，睡一会儿\n");  fflush(stdout);
+
+    Sleep(200);                                  // 给线程 1 时间去拿 A
+
+    printf("[线程 2] 要拿 A\n");  fflush(stdout);
+    EnterCriticalSection(&g_lockA);              // ← 卡在这，永远等不到
+    printf("[线程 2] 拿到 A（永远不会打印）\n");  fflush(stdout);
 
     LeaveCriticalSection(&g_lockA);
     LeaveCriticalSection(&g_lockB);

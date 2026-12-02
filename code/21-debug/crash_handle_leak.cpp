@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include <cstdio>
+#include <vector>
 
 // 句柄泄漏：内核对象只创建、不释放。
 //
@@ -31,27 +32,41 @@ private:
 };
 
 
+// ★ 泄漏版：句柄存进全局容器，永远不会被关闭。
+//   （之前这里用了 RAII 的 Handle，析构时自动 CloseHandle，
+//     结果"泄漏样例"其实一个都没漏——代码和结论相反。）
+static std::vector<HANDLE> g_leaked;
+
 int main() {
     DWORD before = 0;
     GetProcessHandleCount(GetCurrentProcess(), &before);
     printf("开始时句柄数 = %lu\n", before);
     fflush(stdout);
 
+    // ===== 对照组：RAII 写法，每个句柄离开作用域就关 =====
+    {
+        const int M = 10000;
+        for (int i = 0; i < M; i++) {
+            Handle ev(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+            if (ev.get() == nullptr) break;
+        }
+        DWORD now = 0;
+        GetProcessHandleCount(GetCurrentProcess(), &now);
+        printf("[RAII 版] 创建 %d 个后，句柄数 = %lu（应基本不变）\n", M, now);
+        fflush(stdout);
+    }
+
+    // ===== 泄漏版：裸句柄，从不 CloseHandle =====
     const int N = 100000;
-
     for (int i = 0; i < N; i++) {
-        // 创建内核事件对象（一个句柄）
-        Handle ev(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-
-        // ★ 这里本该有 CloseHandle(h);
-        //   故意不写 —— 这就是泄漏
-        HANDLE h = ev.get();
+        HANDLE h = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (h == nullptr) {
             printf("!!! 第 %d 次创建失败，GetLastError = %lu !!!\n",
                    i, GetLastError());
             fflush(stdout);
             break;
         }
+        g_leaked.push_back(h);                  // ★ 只是存起来 —— 这就是泄漏
 
         if ((i + 1) % 50000 == 0) {
             DWORD now = 0;
