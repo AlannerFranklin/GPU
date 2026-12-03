@@ -40,20 +40,20 @@ bool print_gpu_info() {
     HMODULE cu = LoadLibraryW(L"nvcuda.dll");
     if (cu) {
         auto cuInit = reinterpret_cast<int(WINAPI*)(unsigned int)>(GetProcAddress(cu, "cuInit"));
-        printf("nvcuda.dll 在，cuInit 地址 = %p\n", (void*)cuInit);
+        printf("[nvcuda] loaded, cuInit = %p\n", (void*)cuInit);
         FreeLibrary(cu);
     } else {
-        printf("nvcuda.dll 不在（没装 CUDA 驱动）\n");
+        printf("[nvcuda] not found (no CUDA driver)\n");
     }
     if (h == nullptr) {
         DWORD e = GetLastError();
         if (e == 126) {
-            printf("[降级] 本机没有 nvml.dll —— 没装 NVIDIA 驱动\n");
-            printf("        GPU 信息不可用，但程序继续走别的检测手段\n");
+            printf("[nvml]   not found (no NVIDIA driver)\n");
+            printf("[nvml]   GPU info unavailable, continuing without it\n");
         } else {
-            printf("[错误] LoadLibrary(nvml.dll) failed: %lu\n", e);
+            printf("[nvml]   LoadLibrary failed: %lu\n", e);
         }
-        return false;      // ← 注意这里是 0，不是 1。原因见下
+        return false;      // 降级，不是错误 —— 见 handover 的 return 0/1 判据
     }
 
     // ② 找函数
@@ -68,7 +68,7 @@ bool print_gpu_info() {
     auto getMem    = reinterpret_cast<nvmlDeviceGetMemoryInfo_t>(GetProcAddress(h, "nvmlDeviceGetMemoryInfo"));
 
     if (!init || !shut || !cnt || !getHandle || !getName || !getTemp || !getMem) {
-        printf("[降级] nvml.dll 在，但缺函数 —— 驱动版本太老\n");
+        printf("[nvml]   loaded but missing symbols (driver too old)\n");
         FreeLibrary(h);
         return false;
     }
@@ -76,7 +76,7 @@ bool print_gpu_info() {
     // ③ 初始化
     nvmlReturn_t r = init();
     if (r != NVML_SUCCESS) {
-        printf("[错误] nvmlInit_v2 返回 %d\n", r);
+        printf("[nvml]   nvmlInit_v2 returned %d\n", r);
         FreeLibrary(h);
         return false;
     }
@@ -85,12 +85,12 @@ bool print_gpu_info() {
     unsigned int n = 0;
     r = cnt(&n);
     if (r != NVML_SUCCESS) {
-        printf("[错误] nvmlDeviceGetCount_v2 返回 %d\n", r);
+        printf("[nvml]   nvmlDeviceGetCount_v2 returned %d\n", r);
         shut();
         FreeLibrary(h);
         return false;
     }
-    printf("找到 %u 块 NVIDIA GPU\n", n);
+    printf("[nvml]   %u NVIDIA GPU(s) found\n", n);
 
     for (unsigned int i = 0; i < n; i++) {
         nvmlDevice_t dev = nullptr;
@@ -105,7 +105,7 @@ bool print_gpu_info() {
         nvmlMemory_t mem = {};
         getMem(dev, &mem);
 
-        printf("GPU %u: %s | %u C | 显存 %.1f / %.1f GB\n",
+        printf("GPU %u: %s | %u C | mem %.1f / %.1f GB\n",
             i, name, temp,
             mem.used / 1073741824.0, mem.total / 1073741824.0);
     }

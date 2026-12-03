@@ -10,14 +10,20 @@
 #include "gpuinfo.h"
 #include <string>
 #include <cstring>
+#include "proctracker.h"
 
 
 // pid -> 进程名缓存
 static std::map<DWORD, std::wstring> g_name_cache;
 
 std::wstring name_of(DWORD pid) {
+    // ① ETW 缓存（最优先——名字来自内核，不受 OpenProcess 权限限制）
+    std::wstring fromEtw = proctracker_name(pid);
+    if (!fromEtw.empty()) return fromEtw;
+
     auto it = g_name_cache.find(pid);
-    if (it != g_name_cache.end()) return it->second;   // 命中缓存
+    if (it != g_name_cache.end()) return it->second;
+
 
     std::wstring result;
 
@@ -38,16 +44,17 @@ std::wstring name_of(DWORD pid) {
 
 int main(int argc, char** argv) {
 
+
     if (argc > 1 && (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
-        printf("用法: pdh_demo.exe [刷新毫秒] [显示行数]\n");
+        printf("Usage: pdh_demo.exe [interval_ms] [rows]\n");
         printf("\n");
-        printf("  刷新毫秒   默认 500，最小 100\n");
-        printf("  显示行数   默认 15\n");
+        printf("  interval_ms   refresh interval, default 500, min 100\n");
+        printf("  rows          max rows to show, default 15\n");
         printf("\n");
-        printf("示例:\n");
-        printf("  pdh_demo.exe            500ms 刷新，显示 15 行\n");
-        printf("  pdh_demo.exe 1000       1 秒刷新，显示 15 行\n");
-        printf("  pdh_demo.exe 200 30     200ms 刷新，显示 30 行\n");
+        printf("Examples:\n");
+        printf("  pdh_demo.exe            500ms refresh, 15 rows\n");
+        printf("  pdh_demo.exe 1000       1s refresh, 15 rows\n");
+        printf("  pdh_demo.exe 200 30     200ms refresh, 30 rows\n");
         return 0;
     }
 
@@ -56,6 +63,9 @@ int main(int argc, char** argv) {
 
     if (intervalMs < 100) intervalMs = 100;    // 别让人传 0 把 CPU 打满
     if (topN <= 0)        topN = 15;
+
+    bool gpuOk = print_gpu_info();
+    bool etwOk = proctracker_start();
 
     PDH_HQUERY   query   = nullptr;    // 「查询」句柄。是一个 HANDLE 的别名
     PDH_HCOUNTER counter = nullptr;    // 「计数器」句柄。也是 HANDLE 的别名
@@ -66,7 +76,6 @@ int main(int argc, char** argv) {
     DWORD memBufSize = 0;
     DWORD memItemCount = 0;
 
-    print_gpu_info();
     PdhOpenQueryW(nullptr, 0, &query);
     PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &counter);
     PdhAddEnglishCounterW(query, L"\\GPU Process Memory(*)\\Local Usage", 0, &GPU);
@@ -74,18 +83,22 @@ int main(int argc, char** argv) {
     PdhCollectQueryData(query);
     while (true) {
 
-        HANDLE con  = GetStdHandle(STD_OUTPUT_HANDLE);
-        COORD  home = { 0, 0 };
+        HANDLE con = GetStdHandle(STD_OUTPUT_HANDLE);
 
         CONSOLE_SCREEN_BUFFER_INFO info;
-        GetConsoleScreenBufferInfo(con, &info);
+        bool isConsole = (GetConsoleScreenBufferInfo(con, &info) != 0);
 
-        DWORD cells = info.dwSize.X * info.dwSize.Y;   // 整个缓冲区多少个字符格
-        DWORD written = 0;
-        FillConsoleOutputCharacterW(con, L' ', cells, home, &written);   // 全填空格
-        FillConsoleOutputAttribute(con, info.wAttributes, cells, home, &written);  // 颜色也重置
+        int visibleRows = isConsole ? (info.srWindow.Bottom - info.srWindow.Top + 1) : 30;
+        int width       = isConsole ? (info.srWindow.Right  - info.srWindow.Left + 1) : 120;
 
-        SetConsoleCursorPosition(con, home);
+        if (isConsole) {
+            COORD home = { info.srWindow.Left, info.srWindow.Top };
+            DWORD cells = info.dwSize.X * visibleRows;
+            DWORD written = 0;
+            FillConsoleOutputCharacterW(con, L' ', cells, home, &written);
+            FillConsoleOutputAttribute(con, info.wAttributes, cells, home, &written);
+            SetConsoleCursorPosition(con, home);
+        }
         
         PdhCollectQueryData(query);
         PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, nullptr);
@@ -95,9 +108,19 @@ int main(int argc, char** argv) {
         std::vector<BYTE> memBuf(memBufSize);
         auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
         auto* memItems = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(memBuf.data());
-        PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items);
-        PdhGetFormattedCounterArrayW(GPU, PDH_FMT_DOUBLE, &memBufSize, &memItemCount, memItems);
+        // ★ 这两个返回值必须看。
+        //   如果两次调用之间 GPU 实例数变多了（比如刚打开一个程序），
+        //   这里会返回 PDH_MORE_DATA —— 缓冲区装不下，itemCount 却已经被改大了。
+        //   再拿 itemCount 去遍历就是一个越界读，szName 是垃圾，wcsstr 一路读到墙外。
+        //   这就是「一打开 notepad 就闪退」的真正原因。
+        PDH_STATUS s1 = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bufSize,    &itemCount,    items);
+        PDH_STATUS s2 = PdhGetFormattedCounterArrayW(GPU,     PDH_FMT_DOUBLE, &memBufSize, &memItemCount, memItems);
 
+        if (s1 != ERROR_SUCCESS || s2 != ERROR_SUCCESS) {
+            if (_kbhit()) { _getch(); break; }
+            Sleep(intervalMs);
+            continue;                      // 这一帧数据不可信，整帧丢掉
+        }
 
 
         std::map<DWORD, double> by_pid;
@@ -121,6 +144,7 @@ int main(int argc, char** argv) {
         }
 
 
+
         std::vector<std::pair<DWORD, double>> list(by_pid.begin(), by_pid.end());
         std::sort(list.begin(), list.end(),
                 [&](const auto& a, const auto& b) {
@@ -132,9 +156,16 @@ int main(int argc, char** argv) {
                     double mb = gpu.count(b.first) ? gpu[b.first] : 0.0;
                     return ma > mb;
                 });
+
+
+        int limit = topN;
+        int cap = visibleRows - 3;
+        if (cap < 1) cap = 1;
+        if (limit > cap) limit = cap;
         int shown = 0;
+
         for (auto& kv : list) {
-            if (shown >= topN) break;
+            if (shown >= limit) break;
             shown++;
             DWORD pid = kv.first;
             double util = kv.second;
@@ -142,15 +173,33 @@ int main(int argc, char** argv) {
 
             std::wstring nm = name_of(pid);
 
-            printf("pid=%-6lu %-28ls util=%5.2f%%  mem=%7.1f MB                                       \n",
+            printf("pid=%-6lu %-28ls util=%5.2f%%  mem=%7.1f MB\n",
                 pid,
                 nm.empty() ? L"<unknown>" : nm.c_str(),
                 util,
                 mem / (1024.0 * 1024.0));
         }
+
+        // 不够这么多行就补空行 —— 保证每帧的物理行数完全一致
+        for (int i = shown; i < limit; i++) {
+            printf("%-*s\n", width - 1, "");
+        }
+
+                // 分隔线 + 状态栏
+        printf("----------------------------------------------------------\n");
+        printf("ETW: %-12s names: %-5zu GPU: %-8s interval: %dms   rows: %d/%d            \n",
+               etwOk ? "on" : "off(admin)",
+               proctracker_size(),
+               gpuOk ? "on" : "no-gpu",
+               intervalMs,
+               shown, (int)list.size());
+
         Sleep(intervalMs);
         if (_kbhit()) { _getch(); break; }
     }
+
+
+    proctracker_stop();
     PdhCloseQuery(query);
 
     return 0;
