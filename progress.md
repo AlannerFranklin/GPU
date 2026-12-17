@@ -188,6 +188,29 @@ cache lab / malloc lab（讲思路即可）、所有 `notes.md` / `bottleneck.md
 
 **放在指针内存图专项之后**——19-20 的核心（`__try`、悬垂指针、锁的范围）本质都是指针和生命周期问题。
 
+### 12-17 重建结果
+
+**第 19 周：✅ 过**
+
+新增 `code/21-debug/crash_badfn.cpp`（函数指针跳到 0x1234 — 之前 5 种崩溃没见过的形状）。
+学员四条全对：
+```
+① 崩在 0x1234（不是函数，bucket 归到 call_it）   ← AV.Type: Execute
+② 调用栈：call_it ← outer ← main
+③ 真正的错：main 第 28 行 Fn f = (Fn)(uintptr_t)0x1234;
+④ Parameter[0] = 8（执行）— 对比空指针那次是 1（写）
+```
+
+**第 20 周：🔶 带提示过，空手还没**
+
+- `code/19-gpu-monitor/etw_exam.cpp` 五个 TODO 带提示填完并**管理员终端跑通**
+  （卡过：② 只抄了原型没写调用、⑤ 写成 ProcessTrace、② 失败路径没停会话）
+- **空手说五步：说不出来** —— 自述「对 ETW 完全没有印象」
+- **记忆钩子**：五个函数全带 `Trace` —— `StartTraceW / EnableTraceEx2 / OpenTraceW / ProcessTrace / CloseTrace`
+- **下次验收**：不看文件说五步（名字+顺序+每步失败该干嘛）；**不要求背参数表**
+
+---
+
 ---
 
 ## 阶段一：地基（第 1-2 月）
