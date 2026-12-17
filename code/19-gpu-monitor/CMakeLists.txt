@@ -10,5 +10,8 @@ add_definitions(-DUNICODE -D_UNICODE)
 add_executable(etw_demo etw_demo.cpp)
 target_link_libraries(etw_demo advapi32 tdh)
 
+add_executable(etw_exam etw_exam.cpp)
+target_link_libraries(etw_exam advapi32 tdh)
+
 add_executable(pdh_demo pdh_demo.cpp gpuinfo.cpp proctracker.cpp)
 target_link_libraries(pdh_demo pdh advapi32 tdh)

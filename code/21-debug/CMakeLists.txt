@@ -23,3 +23,4 @@ set_property(TARGET crash_heap PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDebug
 target_compile_definitions(crash_heap PRIVATE _DEBUG)
 add_executable(crash_deadlock crash_deadlock.cpp)
 add_executable(crash_handle_leak crash_handle_leak.cpp)
+add_executable(crash_badfn crash_badfn.cpp)
