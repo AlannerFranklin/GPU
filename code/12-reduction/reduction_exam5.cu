@@ -10,6 +10,7 @@ __global__ void reduction_exam5(float* a, float* out, int N) {
     for (int k = 0;k < K;k++) {
         sum += a[base + k * blockDim.x + threadIdx.x];
     }
+    tile[threadIdx.x] = sum;
     __syncthreads();
     for (int s = blockDim.x / 2;s >= warpSize;s /= 2) {
         if (threadIdx.x < s) tile[threadIdx.x] += tile[s + threadIdx.x];
