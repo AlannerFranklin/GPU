@@ -34,3 +34,4 @@ add_executable(scan_exam2 scan_exam2.cu)
 add_executable(scan_exam3 scan_exam3.cu)
 
 add_executable(scan_exam4 scan_exam4.cu)
+add_executable(scan_global_exam scan_global_exam.cu)
