@@ -28,10 +28,13 @@ add_executable(scan_v0 scan_v0.cu)
 add_executable(scan_v1 scan_v1.cu)
 add_executable(scan_v2 scan_v2.cu)
 add_executable(scan_v3 scan_v3.cu)
+
 add_executable(scan_exam scan_exam.cu)
-add_executable(scan_global scan_global.cu)
 add_executable(scan_exam2 scan_exam2.cu)
 add_executable(scan_exam3 scan_exam3.cu)
-
 add_executable(scan_exam4 scan_exam4.cu)
+add_executable(scan_exam5 scan_exam5.cu)
+
+add_executable(scan_global scan_global.cu)
 add_executable(scan_global_exam scan_global_exam.cu)
+add_executable(scan_global_exam2 scan_global_exam2.cu)
