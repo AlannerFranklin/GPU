@@ -1,6 +1,5 @@
 #include <cstdio>
 #include <thread>
-#include <queue>
 #include <atomic>
 
 class SPSCQueue {
